@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>煩惱回收站</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <!-- 響應式全螢幕房間（電腦版寬螢幕與手機版直式螢幕皆適用） -->
+    <div class="app-stage">
+        <main class="room" id="room" style="--trash-scale: {{ settings.trash_scale }}; --cat-scale: {{ settings.cat_scale }};">
+            <!-- 像素風房間背景 -->
+            <section class="room-background" aria-hidden="true"></section>
+
+            <!-- 頂部標題與 Python 統計列 -->
+            <header class="top-bar">
+                <div class="app-badge">
+                    <span class="app-title">煩惱回收站</span>
+                </div>
+                <div class="top-right-controls">
+                    <div class="top-right-row">
+                        <div class="stats-pill" id="statsPill" title="由 Python 後端統計">
+                            <span>🗑️ <strong id="totalThrownCount">{{ stats.total_thrown }}</strong></span>
+                            <span class="stats-divider">|</span>
+                            <span>🐾 <strong id="catAssistCount">{{ stats.cat_assists }}</strong></span>
+                        </div>
+                        <button id="codexToggleBtn" class="mini-tool-btn codex-btn" type="button" aria-haspopup="dialog" aria-controls="codexModal" title="開啟貓咪台詞圖鑑">
+                            📖 <span id="codexBadgeCount">{{ collection.unlocked|length }}/{{ cat_lines|length }}</span>
+                            <span id="codexNewDot" class="codex-new-dot hidden" aria-hidden="true"></span>
+                        </button>
+                        <button id="settingsToggleBtn" class="mini-tool-btn settings-btn" type="button" aria-expanded="false" aria-controls="settingsPopover">
+                            ⚙️ 設定
+                        </button>
+                    </div>
+
+                    <!-- 調整垃圾桶初始位置時的快捷列 -->
+                    <div id="trashHomeActionBar" class="trash-home-controls hidden">
+                        <button id="saveTrashHomeBtn" class="mini-tool-btn is-active" type="button">
+                            ✓ 確認位置
+                        </button>
+                        <button id="resetTrashHomeBtn" class="mini-tool-btn secondary" type="button">
+                            ↺ 預設位置
+                        </button>
+                    </div>
+
+                    <!-- 右上角設定面板 -->
+                    <div id="settingsPopover" class="settings-popover hidden" role="dialog" aria-label="畫面設定">
+                        <div class="settings-row">
+                            <span class="settings-label">🗑️ 垃圾桶大小</span>
+                            <div class="stepper">
+                                <button id="trashSizeDownBtn" class="step-btn" type="button" aria-label="縮小垃圾桶">−</button>
+                                <span id="trashScaleValue" class="step-value">{{ "%.1f"|format(settings.trash_scale) }}x</span>
+                                <button id="trashSizeUpBtn" class="step-btn" type="button" aria-label="放大垃圾桶">+</button>
+                            </div>
+                        </div>
+                        <div class="settings-row">
+                            <span class="settings-label">🐱 貓咪大小</span>
+                            <div class="stepper">
+                                <button id="catSizeDownBtn" class="step-btn" type="button" aria-label="縮小貓咪">−</button>
+                                <span id="catScaleValue" class="step-value">{{ "%.1f"|format(settings.cat_scale) }}x</span>
+                                <button id="catSizeUpBtn" class="step-btn" type="button" aria-label="放大貓咪">+</button>
+                            </div>
+                        </div>
+                        <div class="settings-actions">
+                            <button id="startTrashHomeBtn" class="settings-action-btn" type="button">
+                                📍 調整垃圾桶初始位置
+                            </button>
+                            <button id="resetStatsBtn" class="settings-action-btn secondary" type="button">
+                                🔄 重置投擲計數器
+                            </button>
+                            <button id="resetAllSettingsBtn" class="settings-action-btn secondary" type="button">
+                                ↺ 全部恢復預設
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </header>
+
+            <!-- 垃圾桶區域（以底部中心對齊房間地板座標，長按可拖曳，貓咪掉進去後可連戳戳倒） -->
+            <div class="trash-area" id="trashArea" role="button" tabindex="0" aria-label="垃圾桶，長按可拖曳移動位置">
+                <div class="hint-bubble trash-hint-bubble hidden" id="trashHintBubble" aria-hidden="true">
+                    💡 長按可拖曳垃圾桶喔！
+                </div>
+                <div class="trash-bubble hidden" id="trashBubble"></div>
+                <div class="trash-bin" id="trashBin">
+                    <div class="trash-hold-ring" aria-hidden="true"></div>
+                    <img
+                        src="{{ url_for('static', filename='picture/trashcan.png') }}"
+                        alt="垃圾桶"
+                        draggable="false"
+                    >
+                    <div class="trash-sparkles" id="trashSparkles" aria-hidden="true"></div>
+                </div>
+            </div>
+
+            <!-- 貓咪角色（一開始隱藏，沒丟中時會在空中攔截並留在旁邊待機，可點擊或拖曳） -->
+            <div class="cat-character cat-hidden" id="catCharacter" role="button" tabindex="0" aria-label="房間裡的貓咪，點一下可以戳牠，拖曳可以抓起來">
+                <div class="hint-bubble cat-hint-bubble hidden" id="catHintBubble" aria-hidden="true">
+                    💡 點點我或拖曳我都可以玩喔！
+                </div>
+                <div class="cat-bubble hidden" id="catBubble">喵～</div>
+                <div class="cat-sprite-wrap" id="catSpriteWrap">
+                    <img
+                        src="{{ url_for('static', filename='picture/cat_front.png') }}"
+                        alt="橘貓"
+                        id="catImage"
+                        draggable="false"
+                    >
+                </div>
+                <div class="cat-hearts" id="catHearts" aria-hidden="true"></div>
+            </div>
+
+            <!-- 空中攔截特效層 -->
+            <div id="midairEffectLayer" class="midair-effect-layer" aria-hidden="true"></div>
+
+            <!-- 揉好的紙團（自由拖曳與投擲用，座標以 .room 為基準） -->
+            <div id="paperBall" class="paper-ball hidden" aria-label="揉好的紙團，拖曳投進垃圾桶">
+                <svg class="paper-ball-svg" viewBox="0 0 100 100" aria-hidden="true">
+                    <polygon points="50,6 76,14 91,34 93,60 79,84 53,94 26,88 10,67 8,38 24,15"
+                             fill="#fff9ec" stroke="#b9a792" stroke-width="3.2" stroke-linejoin="round"/>
+                    <polygon points="50,6 76,14 62,38 35,30" fill="#f3e6d0"/>
+                    <polygon points="91,34 93,60 66,58 62,38" fill="#e9d8be"/>
+                    <polygon points="79,84 53,94 46,66 66,58" fill="#e2ceb0"/>
+                    <polygon points="26,88 10,67 34,56 46,66" fill="#efe1ca"/>
+                    <polygon points="8,38 24,15 35,30 34,56" fill="#faf0df"/>
+                    <polyline points="24,15 35,30 62,38 76,14" fill="none" stroke="#c4b29b" stroke-width="2.2" stroke-linejoin="round"/>
+                    <polyline points="8,38 34,56 46,66 66,58 93,60" fill="none" stroke="#bda991" stroke-width="2.2" stroke-linejoin="round"/>
+                    <polyline points="35,30 34,56 26,88" fill="none" stroke="#cbb9a3" stroke-width="1.8" stroke-linejoin="round"/>
+                    <polyline points="62,38 46,66 53,94" fill="none" stroke="#b9a58d" stroke-width="2" stroke-linejoin="round"/>
+                    <path d="M40,42 L56,45 M38,51 L52,49" stroke="#9b8c8f" stroke-width="2" stroke-linecap="round" opacity="0.45"/>
+                </svg>
+            </div>
+
+            <!-- 下方互動區：寫煩惱 / 畫圈圈揉紙 / 投完再寫一張 -->
+            <section class="desk-panel" id="deskPanel">
+                <!-- 調整垃圾桶初始位置時的確認提示條（需先點擊確認才能開始寫下一張紙條） -->
+                <div id="trashHomeConfirmBanner" class="trash-home-confirm-banner hidden" role="status">
+                    <span class="trash-home-confirm-text">📍 拖曳垃圾桶調整好預設位置後，請先點擊確認才能開始寫紙條</span>
+                    <button id="confirmTrashHomeBannerBtn" class="primary-btn trash-home-confirm-btn" type="button">
+                        ✓ 確認位置
+                    </button>
+                </div>
+
+                <!-- 步驟 1 & 2：紙條卡片區 -->
+                <div class="paper-stage" id="paperStage">
+                    <!-- 步驟 1：輸入煩惱 -->
+                    <div id="writeArea" class="write-area">
+                        <div class="paper-header">
+                            <span>✎ 寫下你的煩心事</span>
+                            <span class="paper-hint">只留在此刻，不會存下文字</span>
+                        </div>
+                        <textarea
+                            id="worryInput"
+                            maxlength="180"
+                            placeholder="今天有什麼讓你覺得煩心的事嗎？寫在這裡吧..."
+                        ></textarea>
+                        <div class="write-actions">
+                            <button id="doneWritingBtn" class="primary-btn" type="button">
+                                完成 ♡
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 步驟 2：維持原樣的紙條 + 畫圈圈揉皺區域 -->
+                    <div id="crumpleArea" class="crumple-area hidden">
+                        <div class="crumple-progress-wrap">
+                            <span class="crumple-label">在紙上畫圈圈揉皺它</span>
+                            <div class="progress-track">
+                                <div class="progress-fill" id="crumpleProgressFill"></div>
+                            </div>
+                            <span class="crumple-percent" id="crumplePercent">0%</span>
+                        </div>
+
+                        <div class="paper-note-frame">
+                            <div id="paperNote" class="paper-note">
+                                <div class="paper-lines" aria-hidden="true"></div>
+                                <p id="paperText"></p>
+                                <!-- 皺褶與畫圈軌跡畫布 -->
+                                <canvas id="crumpleCanvas"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 步驟 4：投完後的重複操作區 -->
+                <div id="afterThrowArea" class="after-throw-area hidden">
+                    <p id="resultText" class="result-text"></p>
+                    <button id="writeAgainBtn" class="primary-btn" type="button">
+                        再寫一張 ✎
+                    </button>
+                </div>
+            </section>
+            <!-- 發現新貓語的浮動蒐集提示（點擊可直接開圖鑑） -->
+            <button id="codexToast" class="codex-toast hidden" type="button" aria-live="polite">
+                <span class="codex-toast-badge">NEW</span>
+                <span id="codexToastText" class="codex-toast-text">解鎖新貓語！</span>
+            </button>
+
+            <!-- 貓咪台詞圖鑑視窗 -->
+            <div id="codexModal" class="codex-modal hidden" role="dialog" aria-modal="true" aria-labelledby="codexTitle">
+                <div class="codex-backdrop" id="codexBackdrop"></div>
+                <div class="codex-dialog">
+                    <div class="codex-header">
+                        <div class="codex-title-wrap">
+                            <h2 id="codexTitle" class="codex-title">📖 貓咪台詞圖鑑</h2>
+                            <span id="codexProgressText" class="codex-progress-text">已蒐集 0 / 0（0%）</span>
+                        </div>
+                        <button id="codexCloseBtn" class="codex-close-btn" type="button" aria-label="關閉圖鑑">✕</button>
+                    </div>
+
+                    <div class="codex-progress-track" aria-hidden="true">
+                        <div id="codexProgressFill" class="codex-progress-fill"></div>
+                    </div>
+
+                    <div id="codexCategoryTabs" class="codex-tabs" role="tablist" aria-label="台詞分類"></div>
+
+                    <div id="codexList" class="codex-list"></div>
+
+                    <div class="codex-footer">
+                        <span class="codex-footer-tip">💡 多和貓咪互動、搬動垃圾桶或觸發彩蛋來蒐集全部貓語！</span>
+                        <button id="resetCodexBtn" class="codex-reset-btn" type="button">↺ 重置圖鑑</button>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- 由 Python (Flask + Jinja2) 傳入的設定與圖片路徑 -->
+    <script id="app-config" type="application/json">
+        {{ {
+            "game": config,
+            "settings": settings,
+            "catLines": cat_lines,
+            "catLineCategories": cat_line_categories,
+            "catLineGroups": cat_line_groups,
+            "collection": collection,
+            "bedroomUrl": url_for('static', filename='picture/bedroom.png'),
+            "sprites": {
+                "front": url_for('static', filename='picture/cat_front.png'),
+                "eyeclose": url_for('static', filename='picture/cat_eyeclose.png'),
+                "handup": url_for('static', filename='picture/Cat_handup.png'),
+                "wow": url_for('static', filename='picture/cat_wow.png')
+            }
+        } | tojson }}
+    </script>
+
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+</body>
+</html>
